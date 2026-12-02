@@ -5,14 +5,23 @@ Bitget spot candlestick requests and parses the recorded/real responses into
 :class:`RawRow` objects. Retry/backoff/rate-limiting belong to T-2.2 and are
 NOT implemented here; the HTTP client is injectable so tests use fixtures.
 
-Verified facts (see DECISIONS.md D-004, retrieved 2026-10-28):
+Verified facts (see DECISIONS.md D-004, retrieved 2026-10-28, re-verified 2026-12-02):
 - Base URL: https://api.bitget.com
 - Candles:  GET /api/v2/spot/market/candles
 - History:  GET /api/v2/spot/market/history-candles
 - Params:   symbol, granularity, startTime, endTime, limit (default 100, max 1000)
 - Response: {"code":"00000","msg":"success","requestTime":<int>,"data":[[...]]}
 - Candle:   [timestamp, open, high, low, close, base volume, USDT volume, quote volume]
+- Server time: {"code":"00000","data":{"serverTime":"<ms>"}}  (data is an OBJECT)
 - Rate:     20 requests / 1s per IP
+
+Endpoint limits verified live on 2026-12-02:
+- `/candles` serves only the most recent ~1000 bars; a `startTime` older than
+  that is silently ignored, so it cannot reach historical data.
+- `/history-candles` reaches historical data but caps `limit` at 200.
+- Both endpoints return the LATEST `limit` bars inside the requested window;
+  a window wider than `limit` silently drops its earliest bars. Each request
+  therefore must span at most `limit` bars, or the caller loses data.
 """
 
 from __future__ import annotations
@@ -32,6 +41,7 @@ CANDLES_PATH: Final[str] = "/api/v2/spot/market/candles"
 HISTORY_CANDLES_PATH: Final[str] = "/api/v2/spot/market/history-candles"
 SERVER_TIME_PATH: Final[str] = "/api/v2/public/time"
 MAX_LIMIT: Final[int] = 1000
+MAX_HISTORY_LIMIT: Final[int] = 200
 _DATA_FIELDS: Final[int] = 8  # [ts, open, high, low, close, baseVol, usdtVol, quoteVol]
 
 # Internal interval -> Bitget `granularity` (classic spot API).
@@ -127,12 +137,21 @@ class BitgetClient:
 
     # -- ExchangeClient ------------------------------------------------------
     def server_time_ms(self) -> int:
-        """Return Bitget server time as Unix ms (falls back to local UTC on error)."""
+        """Return Bitget server time as Unix ms.
+
+        The v2 endpoint answers ``{"code":"00000","data":{"serverTime":"<ms>"}}``,
+        i.e. `data` is an OBJECT whose `serverTime` member holds the
+        millisecond timestamp as a string (verified 2026-12-02 against the live
+        endpoint; see DECISIONS.md D-004). A bare scalar `data` is also
+        accepted because some Bitget responses wrap the timestamp directly.
+        """
         try:
             resp = self._http.request("GET", f"{self.base_url}{SERVER_TIME_PATH}")
             resp.raise_for_status()
             body = resp.json()
-            return int(body["data"])
+            data = body["data"]
+            raw = data["serverTime"] if isinstance(data, dict) else data
+            return int(raw)
         except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
             raise SourceUnavailableError(
                 f"Bitget server time unavailable: {exc}", code="SERVER_TIME"
@@ -158,6 +177,18 @@ class BitgetClient:
             `endTime` as the upper bound of returned data).
         limit:
             Max rows to request per call; capped at Bitget's maximum (1000).
+
+        Notes
+        -----
+        The requested window is narrowed to at most `limit` bars before the
+        request, because both Bitget endpoints return the LATEST `limit` bars
+        inside the window and would silently drop its earliest bars otherwise.
+
+        `/candles` only serves the recent tail of the series, so it cannot reach
+        historical data; `/history-candles` reaches further back but caps
+        `limit` at 200. The adapter therefore tries `/candles` first and falls
+        back to `/history-candles` whenever `/candles` did not return a bar at
+        the start of the requested window.
         """
         if limit <= 0:
             raise DataError(f"limit must be positive, got {limit}", code="BAD_LIMIT")
@@ -166,15 +197,55 @@ class BitgetClient:
                 source=self.name, symbol=symbol, interval=interval, responses=[], rows=[]
             )
 
+        step = interval_ms(interval)
+        server_ms = self._fetch_server_time_or_fallback(now_ms())
+
+        path = CANDLES_PATH
+        eff_limit = min(limit, MAX_LIMIT)
+        rows, raw_response = self._fetch_page(
+            path, symbol, interval, start_ms, end_ms, eff_limit, step, server_ms
+        )
+        if not self._covers_window_start(rows, start_ms, step):
+            # `/candles` did not serve the start of the window: it only exposes
+            # a recent tail. Reach further back with the history endpoint.
+            path = HISTORY_CANDLES_PATH
+            eff_limit = min(limit, MAX_HISTORY_LIMIT)
+            rows, raw_response = self._fetch_page(
+                path, symbol, interval, start_ms, end_ms, eff_limit, step, server_ms
+            )
+
+        return RawKlinesResponse(
+            source=self.name,
+            symbol=symbol,
+            interval=interval,
+            responses=[raw_response],
+            rows=rows,
+        )
+
+    # -- internals -----------------------------------------------------------
+    def _fetch_page(
+        self,
+        path: str,
+        symbol: str,
+        interval: str,
+        start_ms: int,
+        end_ms: int,
+        limit: int,
+        step: int,
+        server_ms: int,
+    ) -> tuple[list[RawRow], RawResponse]:
+        """Request one page and return its parsed closed rows plus raw metadata."""
         granularity = to_granularity(interval)
+        # Never ask for more bars than the endpoint can hold in one response:
+        # both endpoints return the LATEST `limit` bars of the window.
+        window_end_ms = min(end_ms, start_ms + limit * step)
         params: dict[str, str] = {
             "symbol": symbol,
             "granularity": granularity,
             "startTime": str(start_ms),
-            "endTime": str(end_ms),
-            "limit": str(min(limit, MAX_LIMIT)),
+            "endTime": str(window_end_ms),
+            "limit": str(limit),
         }
-        path = CANDLES_PATH
         fetched_at_ms = now_ms()
         request_meta: dict[str, Any] = {
             "method": "GET",
@@ -212,17 +283,20 @@ class BitgetClient:
                 code="BITGET_ERROR",
             )
 
-        server_ms = self._fetch_server_time_or_fallback(fetched_at_ms)
         rows = self._parse_and_filter(body.get("data", []), interval, server_ms)
-        return RawKlinesResponse(
-            source=self.name,
-            symbol=symbol,
-            interval=interval,
-            responses=[raw_response],
-            rows=rows,
-        )
+        return rows, raw_response
 
-    # -- internals -----------------------------------------------------------
+    @staticmethod
+    def _covers_window_start(rows: list[RawRow], start_ms: int, step: int) -> bool:
+        """True if `rows` begins at (or just after) the requested window start.
+
+        A false result means the endpoint served only a recent tail of the
+        series rather than the requested range.
+        """
+        if not rows:
+            return False
+        return rows[0].open_time_ms <= start_ms + step
+
     def _fetch_server_time_or_fallback(self, fallback_ms: int) -> int:
         """Return server time, or the local `fallback_ms` if the endpoint fails."""
         try:

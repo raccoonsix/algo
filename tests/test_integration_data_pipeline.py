@@ -40,7 +40,11 @@ def _ok_candles(n: int = 3) -> httpx.Response:
 
 
 def _server_ok() -> httpx.Response:
-    return httpx.Response(200, json={"code": "00000", "msg": "success", "data": str(_SERVER_MS)})
+    # Real Bitget shape: `data` is an OBJECT holding `serverTime` (D-004).
+    return httpx.Response(
+        200,
+        json={"code": "00000", "msg": "success", "data": {"serverTime": str(_SERVER_MS)}},
+    )
 
 
 class Router:

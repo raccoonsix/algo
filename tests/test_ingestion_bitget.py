@@ -17,6 +17,7 @@ from atr.common.errors import DataError, SourceUnavailableError
 from atr.ingestion import BitgetClient, RawKlinesResponse, RawRow
 from atr.ingestion.bitget import (
     CANDLES_PATH,
+    HISTORY_CANDLES_PATH,
     SERVER_TIME_PATH,
     to_granularity,
 )
@@ -42,9 +43,16 @@ def _make_client(handler: httpx.MockTransport) -> BitgetClient:
 def _transport() -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == SERVER_TIME_PATH:
+            # Real Bitget shape: `data` is an OBJECT holding `serverTime`
+            # (verified against the live endpoint 2026-12-02, D-004).
             return httpx.Response(
                 200,
-                json={"code": "00000", "msg": "success", "requestTime": 1, "data": str(_SERVER_MS)},
+                json={
+                    "code": "00000",
+                    "msg": "success",
+                    "requestTime": 1,
+                    "data": {"serverTime": str(_SERVER_MS)},
+                },
             )
         if request.url.path == CANDLES_PATH:
             data = [
@@ -84,8 +92,23 @@ def test_bitget_client_satisfies_protocol() -> None:
     client.close()
 
 
-def test_server_time_parses_data_string() -> None:
+def test_server_time_parses_data_object() -> None:
+    """Real Bitget shape: `data` is `{"serverTime": "<ms>"}` (D-004)."""
     client = _make_client(_transport())
+    assert client.server_time_ms() == _SERVER_MS
+    client.close()
+
+
+def test_server_time_accepts_scalar_data() -> None:
+    """Some Bitget responses wrap the timestamp directly in `data`."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"code": "00000", "msg": "success", "requestTime": 1, "data": str(_SERVER_MS)},
+        )
+
+    client = _make_client(httpx.MockTransport(handler))
     assert client.server_time_ms() == _SERVER_MS
     client.close()
 
@@ -123,19 +146,91 @@ def test_row_values_kept_as_strings() -> None:
 
 
 def test_limit_is_capped_at_bitget_max() -> None:
-    captured: dict[str, str] = {}
+    captured: dict[str, dict[str, str]] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == SERVER_TIME_PATH:
             return httpx.Response(200, json={"code": "00000", "data": _SERVER_MS})
-        captured.update(dict(request.url.params))
+        captured[request.url.path] = dict(request.url.params)
         return httpx.Response(200, json={"code": "00000", "msg": "success", "data": []})
 
     client = _make_client(httpx.MockTransport(handler))
     client.fetch_klines("SOLUSDT", "1h", _CLOSED_1, _SERVER_MS, 99999)
-    assert captured["limit"] == "1000"
-    assert captured["granularity"] == "1h"
-    assert captured["symbol"] == "SOLUSDT"
+    params = captured[CANDLES_PATH]
+    assert params["limit"] == "1000"
+    assert params["granularity"] == "1h"
+    assert params["symbol"] == "SOLUSDT"
+    client.close()
+
+
+def test_history_endpoint_limit_is_capped_at_200() -> None:
+    """`/history-candles` rejects limit > 200, so the adapter must cap it."""
+    captured: dict[str, dict[str, str]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == SERVER_TIME_PATH:
+            return httpx.Response(200, json={"code": "00000", "data": _SERVER_MS})
+        captured[request.url.path] = dict(request.url.params)
+        return httpx.Response(200, json={"code": "00000", "msg": "success", "data": []})
+
+    client = _make_client(httpx.MockTransport(handler))
+    client.fetch_klines("SOLUSDT", "1h", _CLOSED_1, _SERVER_MS, 99999)
+    assert captured[HISTORY_CANDLES_PATH]["limit"] == "200"
+    client.close()
+
+
+def test_falls_back_to_history_when_candles_serves_only_a_recent_tail() -> None:
+    """`/candles` only exposes the recent tail; older windows need history."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == SERVER_TIME_PATH:
+            return httpx.Response(200, json={"code": "00000", "data": _SERVER_MS})
+        calls.append(request.url.path)
+        if request.url.path == CANDLES_PATH:
+            # Serves the newest bars, NOT the requested (older) window start.
+            return httpx.Response(
+                200,
+                json={"code": "00000", "msg": "success", "data": [_candle(_SERVER_MS - 3_600_000)]},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "code": "00000",
+                "msg": "success",
+                "data": [_candle(_CLOSED_1), _candle(_CLOSED_2)],
+            },
+        )
+
+    client = _make_client(httpx.MockTransport(handler))
+    result = client.fetch_klines("SOLUSDT", "1h", _CLOSED_1, _SERVER_MS, 1000)
+    assert calls == [CANDLES_PATH, HISTORY_CANDLES_PATH]
+    assert [r.open_time_ms for r in result.rows] == [_CLOSED_1, _CLOSED_2]
+    assert result.responses[0].endpoint == HISTORY_CANDLES_PATH
+    client.close()
+
+
+def test_request_window_is_narrowed_to_the_limit() -> None:
+    """Both endpoints return the LATEST `limit` bars of the window.
+
+    A window wider than `limit` would silently lose its earliest bars, so the
+    adapter must narrow `endTime` to at most `limit` bars.
+    """
+    captured: dict[str, dict[str, str]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == SERVER_TIME_PATH:
+            return httpx.Response(200, json={"code": "00000", "data": _SERVER_MS})
+        captured[request.url.path] = dict(request.url.params)
+        return httpx.Response(200, json={"code": "00000", "msg": "success", "data": []})
+
+    client = _make_client(httpx.MockTransport(handler))
+    limit = 100
+    # A window far wider than `limit`: it must be narrowed before the request.
+    start = _SERVER_MS - 500 * _INTERVAL_1H_MS
+    client.fetch_klines("SOLUSDT", "1h", start, _SERVER_MS, limit)
+    params = captured[CANDLES_PATH]
+    assert int(params["endTime"]) - int(params["startTime"]) == limit * _INTERVAL_1H_MS
     client.close()
 
 

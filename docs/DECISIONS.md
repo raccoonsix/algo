@@ -86,6 +86,12 @@
     - Each candle in `data` is an array of strings: `[timestamp, open, high, low, close, base volume, USDT volume, quote volume]`.
     - Frequency limit: 20 times/1s per IP.
   - Doc URL(s): spot market catalog — `https://www.bitget.com/docs/catalog/classic-spot-market/classic-spot-market` (sections "Get Candlestick Data", "Get History Candlestick Data").
+  - **Re-verified against the live API on 2026-12-02** (after the network block of 2026-10-28 lifted). These facts were NOT stated in the docs and were established empirically:
+    - Server time: `GET /api/v2/public/time` returns `{"code":"00000","data":{"serverTime":"<ms>"}}` — `data` is an OBJECT, not a bare scalar. Parsing `data` directly raises `TypeError`.
+    - `/candles` serves only the most recent ~1000-1400 bars; a `startTime` older than that is silently ignored, so it cannot reach historical data.
+    - `/history-candles` reaches historical data but caps `limit` at **200** (values above it return `code 40020`, "Parameter limit error").
+    - **Both** endpoints return the LATEST `limit` bars inside the requested window; a window wider than `limit` silently drops its earliest bars. Every request must therefore span at most `limit` bars.
+    - Consequence for the adapter: it narrows each request's window to `limit` bars, tries `/candles` first, and falls back to `/history-candles` when `/candles` did not return a bar at the start of the requested window (i.e. it served only a recent tail).
   - OQ-7 (license/terms): **confirmed by the owner** — Bitget's terms permit private research/simulation use of public market data, without redistribution. Public market-data endpoints only; no authenticated/trade endpoints (R-01). No API key required for candles.
 - Alternatives considered: Binance (preferred but unreachable from the dev environment); Bybit (fallback); licensed historical datasets; multiple exchanges (deferred, NG-6).
 - Consequences: T-2.1 can be implemented against the verified facts above. Field names/limits MUST be re-verified if Bitget's docs change.

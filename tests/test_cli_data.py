@@ -33,10 +33,13 @@ def test_unknown_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None
 
 
 # -- data status -------------------------------------------------------------
-def test_data_status_empty_series(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_data_status_empty_series(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     cfg = _write_config(tmp_path / "c.yaml")
-    # Point data roots at empty temp dirs via cwd-independent defaults:
-    # read_clean defaults to data/clean, which won't have this series.
+    # Storage roots are relative to CWD, so run from an empty dir: the series
+    # must be absent regardless of what the repo's own data/ holds.
+    monkeypatch.chdir(tmp_path)
     rc = main(["--config", str(cfg), "data", "status"])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
@@ -48,9 +51,12 @@ def test_data_status_empty_series(tmp_path: Path, capsys: pytest.CaptureFixture[
 
 # -- data validate -----------------------------------------------------------
 def test_data_validate_empty_series_passes(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     cfg = _write_config(tmp_path / "c.yaml")
+    # Storage roots are relative to CWD; run from an empty dir so the result
+    # does not depend on the repo's own data/.
+    monkeypatch.chdir(tmp_path)
     rc = main(["--config", str(cfg), "data", "validate"])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
