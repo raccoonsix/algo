@@ -3,8 +3,8 @@
 > Doc version: 1.0.0 | Status: ACTIVE | Last updated: 2026-10-28
 > Work order for AI coding agents and humans. Rules: `AGENTS.md` §6 (workflow) and §10 (Definition of Done).
 
-**Current phase:** 2 (Data pipeline) — Phase 1 (Foundation) complete, gate G1 passed [T-1.11].
-**Next task:** T-2.11 (**[HUMAN]** real-network smoke test, `@pytest.mark.network`) — requires manual run.
+**Current phase:** 3 (Deterministic analysis) — Phase 2 (Data pipeline) complete, gate G2 passed [T-2.12]; T-2.11 live smoke PASSED against the real Bitget API on 2026-12-02 (the network block has lifted; the run also fixed two adapter defects).
+**Next task:** T-3.1 (feature framework: registry, `Feature` protocol, as-of harness, INV-01/INV-16) — unblocked.
 
 ## How to use
 
@@ -48,8 +48,8 @@ Owner questions that block tasks are in `PRD.md` §12 (OQ-1..OQ-7).
 | T-2.8 | Fetcher: historical range, pagination, closed-bar filter, incremental update, idempotency | T-2.2, T-2.7 | INV-15, TC-DATA-016, 019, 020, 021 pass | DONE |
 | T-2.9 | CLI: `atr data fetch`, `atr data validate`, `atr data status` | T-2.8, T-1.4 | Commands work on fixtures; status shows last update and validation state | DONE |
 | T-2.10 | Integration tests with mocked exchange covering failure modes (TC-DATA-017, 018, 023, 024) | T-2.8 | All pass in `make check` | DONE |
-| T-2.11 | **[HUMAN]** Real-network smoke test (`@pytest.mark.network`): fetch >= 30 days, validate, record outcome | T-2.9 | Result recorded in CHANGELOG; any WARN/FAIL explained | TODO |
-| T-2.12 | **GATE G2** verification | T-2.1..T-2.11 | G2 criteria in TEST_PLAN §10 | TODO |
+| T-2.11 | **[HUMAN]** Real-network smoke test (`@pytest.mark.network`): fetch >= 30 days, validate, record outcome | T-2.9 | Result recorded in CHANGELOG; any WARN/FAIL explained | DONE (2026-12-02: PASSED against the live API — 30.92 days, status PASS. The 2026-10-28 network block has lifted; running it exposed and fixed two real adapter defects) |
+| T-2.12 | **GATE G2** verification | T-2.1..T-2.11 | G2 criteria in TEST_PLAN §10 | DONE |
 
 ## Phase 3: Deterministic analysis (gate G3)
 

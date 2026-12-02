@@ -1,6 +1,7 @@
 # AI-Assisted Algorithmic Trading Research System (`atr`)
 
-> Status: Phase 1 — Foundation (no runnable code yet). Spec version 1.0.0.
+> Status: Phase 3 (deterministic analysis) — Phases 1-2 complete, gates G1 and G2
+> passed. Next task: T-3.1 (feature framework). Spec version 1.0.0.
 
 A **research and simulation** system for crypto intraday market analysis. It collects
 public market data, validates it, computes deterministic features, uses an LLM to
@@ -93,13 +94,21 @@ python -m venv .venv
 # Windows:  .venv\Scripts\activate
 # Unix:     source .venv/bin/activate
 
-pip install -e ".[dev]"   # [planned: T-1.2]
-make check                # ruff + mypy + pytest; [planned: T-1.3]
-atr --help                # CLI entry [planned: T-1.4]
+pip install -e ".[dev]"
+make check                # ruff + mypy --strict + pytest (excluding network/llm/slow)
+atr --help                # CLI entry
+atr data fetch --start-ms <ms> --end-ms <ms> --batch-id <id>
 ```
 
 > Windows note: if `make` is not installed, use `mingw32-make` (same Makefile),
 > e.g. `mingw32-make check`. Any GNU Make reads this Makefile unchanged.
+
+Real-network tests are opt-in and excluded from `make check`:
+
+```bash
+pytest tests/test_network_smoke.py -m network -v -s
+python scripts/net_probe.py    # manual connectivity check
+```
 
 ## Configuration and secrets
 
