@@ -151,6 +151,8 @@ All features are pure functions of past/current closed bars (as-of rule, ARCHITE
 
 Adding or changing a feature requires: registry entry here, unit tests incl. truncation-invariance (INV-01), a `DECISIONS.md` entry if semantic, and a feature-set version bump (`feature_set_version`).
 
+**Wilder smoothing (F-006, F-007):** the seed is the simple mean of the first n observations, which live at rows `1..n` because row 0 has no previous bar. The first reported row is therefore row `n` (`min_periods = n+1`), and every later row uses `avg = (avg_prev*(n-1) + observation)/n`.
+
 **Market summary packet (FR-FEAT-003):** deterministic JSON built from latest-row features plus data health; schema in AI_SPEC §4.
 
 ## 8. Experiment registry (SQLite: `data/experiments/registry.sqlite`)

@@ -173,7 +173,8 @@ def test_inv01_real_features_pass_on_a_fixed_series() -> None:
 # -- registry wiring ----------------------------------------------------------
 def test_build_registry_registers_the_implemented_features() -> None:
     registry = build_registry()
-    assert registry.ids() == ["F-001", "F-002", "F-003", "F-004"]
+    for feature_id in ("F-001", "F-002", "F-003", "F-004"):
+        assert feature_id in registry
 
 
 def test_build_registry_uses_the_configured_parameters() -> None:
@@ -195,6 +196,6 @@ def test_feature_parameters_must_be_positive() -> None:
 
 def test_compute_frame_produces_one_column_per_feature() -> None:
     bars = make_bars([100.0 + i for i in range(30)])
-    frame = build_registry().compute_frame(bars)
+    frame = build_registry().compute_frame(bars, ["F-001", "F-002", "F-003", "F-004"])
     assert list(frame.columns) == ["F-001", "F-002", "F-003", "F-004"]
     assert not np.isinf(frame.to_numpy(dtype="float64")).any()

@@ -1,7 +1,7 @@
 # AI-Assisted Algorithmic Trading Research System (`atr`)
 
 > Status: Phase 3 (deterministic analysis) — Phases 1-2 complete, gates G1 and G2
-> passed. Feature framework and F-001..F-004 done; next task: T-3.3 (F-005..F-008).
+> passed. Feature framework and F-001..F-008 done; next task: T-3.4 (F-009..F-011).
 > Spec version 1.0.0.
 
 A **research and simulation** system for crypto intraday market analysis. It collects

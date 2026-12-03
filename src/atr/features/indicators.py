@@ -1,4 +1,4 @@
-"""Feature implementations F-001..F-004 (DATA_SPEC §7).
+"""Feature implementations F-001..F-008 (DATA_SPEC §7).
 
 Each feature is a pure function of the closed bars in `bars` (the clean
 schema). Row `i` may use bars `0..i` only (ARCHITECTURE §5).
@@ -56,6 +56,33 @@ def _validate_n(n: int) -> int:
     if n < 1:
         raise DataError(f"window n must be >= 1, got {n}", code="FEATURE_BAD_PARAM")
     return n
+
+
+def _wilder_smooth(observations: np.ndarray, n: int) -> np.ndarray:
+    """Wilder smoothing (DATA_SPEC §7).
+
+    The seed is the simple mean of the first n observations, which live at
+    rows ``1..n`` because row 0 has no previous bar. Rows ``1..n-1`` are
+    null. Every later row uses ``avg = (avg_prev*(n-1) + obs_i)/n``. A missing
+    observation does not update the average (DECISIONS D-021).
+
+    Returns a series of the same length as `observations`.
+    """
+    out = np.full(len(observations), np.nan, dtype="float64")
+    if len(observations) <= n:
+        return out
+    seed = observations[1 : n + 1]
+    present = seed[~np.isnan(seed)]
+    if present.size == 0:
+        return out
+    average = float(present.mean())
+    out[n] = average
+    for i in range(n + 1, len(observations)):
+        value = observations[i]
+        if not np.isnan(value):
+            average = (average * (n - 1) + value) / n
+        out[i] = average
+    return out
 
 
 def _log_return(close: pd.Series, periods: int) -> np.ndarray:
@@ -177,6 +204,139 @@ class EmaN:
         return pd.Series(values, index=bars.index, name=self.name)
 
 
+class RvolN:
+    """F-005 — sample standard deviation of the one-bar return over n bars."""
+
+    id = "F-005"
+    name = "rvol_n"
+    unit = "log-return per bar"
+
+    def __init__(self, n: int) -> None:
+        self.n = _validate_n(n)
+        self.window = n + 1
+        self.min_periods = n + 1
+
+    def compute(self, bars: pd.DataFrame) -> pd.Series:
+        """Return the rolling sample standard deviation of ``ret_1``.
+
+        The spread uses the n returns ending at row ``i``, so it needs n+1
+        bars. Null until then, and whenever a bar in the window is missing.
+        """
+        close = bars["close"].astype("float64")
+        returns = pd.Series(_log_return(close, 1), index=bars.index)
+        values = returns.rolling(self.n, min_periods=self.n).std(ddof=1).to_numpy("float64")
+        values = np.asarray(values, dtype="float64")
+        values = _apply_null_rules(bars, values, self.window)
+        return pd.Series(values, index=bars.index, name=self.name)
+
+
+class RsiN:
+    """F-006 — Wilder RSI (DATA_SPEC §7)."""
+
+    id = "F-006"
+    name = "rsi_n"
+    unit = "0..100"
+
+    def __init__(self, n: int) -> None:
+        self.n = _validate_n(n)
+        self.window = n + 1
+        self.min_periods = n + 1
+
+    def compute(self, bars: pd.DataFrame) -> pd.Series:
+        """Return the Wilder RSI per row.
+
+        The average gain and loss are seeded with the simple mean of the
+        first n changes and then smoothed with
+        ``avg = (avg_prev*(n-1) + change)/n``. When the average loss is zero
+        the value is 100 if the average gain is positive, else 50.
+        """
+        close = bars["close"].astype("float64")
+        change = close.diff().to_numpy("float64")
+        gain = np.where(np.isnan(change), np.nan, np.maximum(change, 0.0))
+        loss = np.where(np.isnan(change), np.nan, np.maximum(-change, 0.0))
+        avg_gain = _wilder_smooth(gain, self.n)
+        avg_loss = _wilder_smooth(loss, self.n)
+        values = np.full(len(close), np.nan, dtype="float64")
+        for i in range(len(close)):
+            gains = avg_gain[i]
+            losses = avg_loss[i]
+            if np.isnan(gains) or np.isnan(losses):
+                continue
+            if losses == 0.0:
+                values[i] = 100.0 if gains > 0.0 else 50.0
+            else:
+                values[i] = 100.0 - 100.0 / (1.0 + gains / losses)
+        values = _apply_null_rules(bars, values, self.window)
+        return pd.Series(values, index=bars.index, name=self.name)
+
+
+class AtrN:
+    """F-007 — Wilder-smoothed average true range (DATA_SPEC §7)."""
+
+    id = "F-007"
+    name = "atr_n"
+    unit = "quote currency"
+
+    def __init__(self, n: int) -> None:
+        self.n = _validate_n(n)
+        self.window = n + 1
+        self.min_periods = n + 1
+
+    def compute(self, bars: pd.DataFrame) -> pd.Series:
+        """Return the Wilder average true range per row.
+
+        The true range of bar ``i`` is
+        ``max(high-low, |high-close_{i-1}|, |low-close_{i-1}|)``; the first n
+        true ranges seed the average, which is then smoothed with
+        ``avg = (avg_prev*(n-1) + tr)/n``.
+        """
+        high = bars["high"].astype("float64")
+        low = bars["low"].astype("float64")
+        close = bars["close"].astype("float64")
+        previous_close = close.shift(1)
+        true_range = pd.concat(
+            [
+                high - low,
+                (high - previous_close).abs(),
+                (low - previous_close).abs(),
+            ],
+            axis=1,
+        ).max(axis=1)
+        values = _wilder_smooth(true_range.to_numpy("float64"), self.n)
+        values = _apply_null_rules(bars, values, self.window)
+        return pd.Series(values, index=bars.index, name=self.name)
+
+
+class VolZN:
+    """F-008 — z-score of the volume over the last n bars."""
+
+    id = "F-008"
+    name = "vol_z_n"
+    unit = "z-score"
+
+    def __init__(self, n: int) -> None:
+        self.n = _validate_n(n)
+        self.window = n
+        self.min_periods = n
+
+    def compute(self, bars: pd.DataFrame) -> pd.Series:
+        """Return the volume z-score per row.
+
+        Null when the window's standard deviation is zero (constant volume),
+        and whenever a bar in the window is missing.
+        """
+        volume = bars["volume"].astype("float64")
+        window = volume.rolling(self.window, min_periods=self.min_periods)
+        mean = window.mean()
+        deviation = window.std(ddof=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            values = ((volume - mean) / deviation).to_numpy("float64")
+        values = np.asarray(values, dtype="float64").copy()
+        values[~np.isfinite(values)] = np.nan
+        values = _apply_null_rules(bars, values, self.window)
+        return pd.Series(values, index=bars.index, name=self.name)
+
+
 def build_registry(params: Mapping[str, int] | None = None) -> FeatureRegistry:
     """Build a registry holding the implemented features.
 
@@ -193,4 +353,8 @@ def build_registry(params: Mapping[str, int] | None = None) -> FeatureRegistry:
     registry.register(RetN(n=int(resolved["ret_n"])))
     registry.register(SmaN(n=int(resolved["sma_n"])))
     registry.register(EmaN(n=int(resolved["ema_n"])))
+    registry.register(RvolN(n=int(resolved["rvol_n"])))
+    registry.register(RsiN(n=int(resolved["rsi_n"])))
+    registry.register(AtrN(n=int(resolved["atr_n"])))
+    registry.register(VolZN(n=int(resolved["vol_z_n"])))
     return registry

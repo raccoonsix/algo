@@ -24,6 +24,9 @@ def make_bars(
     start_ms: int = DEFAULT_START_MS,
     symbol: str = "SOLUSDT",
     source: str = "bitget",
+    highs: Sequence[float] | None = None,
+    lows: Sequence[float] | None = None,
+    volumes: Sequence[float] | None = None,
 ) -> pd.DataFrame:
     """Build a clean-schema frame from a series of closes.
 
@@ -38,10 +41,16 @@ def make_bars(
         Bar interval (DATA_SPEC §1).
     start_ms:
         ``open_time_ms`` of the first bar.
+    highs, lows, volumes:
+        Optional explicit series; default to close*1.01, close*0.99 and
+        100+index.
     """
     step = interval_ms(interval)
     count = len(closes)
     open_ms = [start_ms + i * step for i in range(count)]
+    high_values = list(highs) if highs is not None else [c * 1.01 for c in closes]
+    low_values = list(lows) if lows is not None else [c * 0.99 for c in closes]
+    volume_values = list(volumes) if volumes is not None else [100.0 + i for i in range(count)]
     frame = pd.DataFrame(
         {
             "source": [source] * count,
@@ -50,11 +59,11 @@ def make_bars(
             "open_time_ms": pd.Series(open_ms, dtype="int64"),
             "close_time_ms": pd.Series([t + step - 1 for t in open_ms], dtype="int64"),
             "open": pd.Series(list(closes), dtype="float64"),
-            "high": pd.Series([c * 1.01 for c in closes], dtype="float64"),
-            "low": pd.Series([c * 0.99 for c in closes], dtype="float64"),
+            "high": pd.Series(high_values, dtype="float64"),
+            "low": pd.Series(low_values, dtype="float64"),
             "close": pd.Series(list(closes), dtype="float64"),
-            "volume": pd.Series([100.0 + i for i in range(count)], dtype="float64"),
-            "quote_volume": pd.Series([100.0 + i for i in range(count)], dtype="float64"),
+            "volume": pd.Series(volume_values, dtype="float64"),
+            "quote_volume": pd.Series(volume_values, dtype="float64"),
             "trades": pd.Series([10] * count, dtype="Int64"),
             "taker_buy_base": pd.Series([50.0] * count, dtype="Float64"),
             "taker_buy_quote": pd.Series([50.0] * count, dtype="Float64"),
