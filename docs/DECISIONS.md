@@ -28,6 +28,7 @@
 | D-017 | Config blocks: add `ai:` section and `llm.contract_retry` to match AI_SPEC | ACCEPTED |
 | D-018 | Dev dependency: add `types-PyYAML` type stubs for `mypy --strict` | ACCEPTED |
 | D-019 | Dev dependency: add `pandas-stubs` for `mypy --strict` | ACCEPTED |
+| D-020 | As-of guard: truncation-invariance checker in code, with a float tolerance | ACCEPTED |
 
 ## Entry template
 
@@ -231,3 +232,12 @@
 - Alternatives considered: per-import `# type: ignore[import-untyped]` (rejected: suppresses DataFrame typing across the codebase); typing frames as `Any` (rejected: loses the validation layer's type safety).
 - Consequences: Dev environment installs one extra stub package; runtime dependency set unchanged. Regenerate `requirements.lock`.
 - Revisit when: pandas ships full inline types, or pandas is replaced.
+
+### D-020: As-of guard: truncation-invariance checker in code, with a float tolerance
+- Status: ACCEPTED
+- Date: 2026-12-03
+- Context: ARCHITECTURE §5 defines the canonical look-ahead test (INV-01) as "bit-identical, NaN-aware" equality between a feature computed on `bars[:i+1]` and row `i` of the same feature computed on the full series. TEST_PLAN requires a negative test (INV-16): a deliberately peeking feature MUST be caught. The spec does not say where this guard lives, and it cannot live in a test file alone if strategies are to be guarded by the same mechanism (T-5.5).
+- Decision: Implement the guard as production code in `atr.features.asof` (`truncation_violations`, `assert_as_of_safe`), raising `LeakageGuardError` (code `FEATURE_LOOK_AHEAD`). The deliberately peeking feature ships as `atr.features.canary.PeekingFeature` and is never registered. Equality is checked with `math.isclose(rel_tol=1e-9, abs_tol=1e-12)` instead of exact bit equality, because rolling implementations accumulate floating-point error in a running sum; NaN equals NaN and only NaN.
+- Alternatives considered: exact bit comparison (rejected: pandas rolling means differ in the last bits between a full and a truncated series, so the guard would report false violations); a static check that a feature never indexes `i+1` (rejected: it cannot see through helper functions and would miss look-ahead hidden in a library call); keeping the guard in `tests/` only (rejected: T-5.5 needs the same guard for strategies).
+- Consequences: A feature that peeks is detected as long as the check covers the offending row; the harness checks the last 5 rows by default, so a full sweep over a long series must pass `rows=` explicitly. The tolerance means a feature leaking an amount below ~1e-9 relative would not be flagged by the guard.
+- Revisit when: a feature implementation shows that a stricter equality is achievable, or when the strategy-level guard (INV-02) needs a different mechanism.
