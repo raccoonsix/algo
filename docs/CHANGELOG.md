@@ -55,6 +55,9 @@
   - INV-01 runs in `make check` as a hypothesis property test (25 examples, random bar series, several row indices) over two safe reference features — a pandas-rolling one and a loop-based one — so both windowing styles are covered.
   - INV-16 is proven by the canary: `assert_as_of_safe(PeekingFeature(), bars)` raises, and the violation record names the offending row and both values.
   - No F-0xx implementation is registered yet: the F-001..F-011 implementations land in T-3.2..T-3.4, which will run this same harness against them.
+- Features F-001..F-004 (T-3.2): `atr.features.indicators` — `Ret1` (F-001), `RetN` (F-002), `SmaN` (F-003), `EmaN` (F-004), plus `build_registry(params)` which registers them from `config.features.params`. All are pure functions of the closed bars, take `n` from config, and null the rows whose window covers a missing bar. Tests: `tests/test_features_indicators.py` — hand-computed golden values for each formula (TC-FEAT-001..004), warm-up/null behaviour (TC-FEAT-012), gap-inside-window behaviour (TC-FEAT-013), and INV-01 re-run against the real features. [T-3.2]
+  - Null rules are now stated explicitly in DATA_SPEC §7 and recorded in D-021: a gap nulls the rows whose window covers it, and F-004's recursion resumes from the last valid value instead of propagating the gap to the end of the series.
+  - `feature_set_version` stays `v1`: DATA_SPEC §7 already defines F-001..F-011 as registry v1, and this task implements part of that set rather than adding to a released one. The version is bumped only if a shipped definition changes.
 
 ### Evidence
 - **Gate G2 (Data pipeline) PASSED** [T-2.12]. Verified criteria (TEST_PLAN §10):

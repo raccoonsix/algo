@@ -29,6 +29,7 @@
 | D-018 | Dev dependency: add `types-PyYAML` type stubs for `mypy --strict` | ACCEPTED |
 | D-019 | Dev dependency: add `pandas-stubs` for `mypy --strict` | ACCEPTED |
 | D-020 | As-of guard: truncation-invariance checker in code, with a float tolerance | ACCEPTED |
+| D-021 | Null rules for windowed features: gap nulls the rows whose window covers it | ACCEPTED |
 
 ## Entry template
 
@@ -241,3 +242,12 @@
 - Alternatives considered: exact bit comparison (rejected: pandas rolling means differ in the last bits between a full and a truncated series, so the guard would report false violations); a static check that a feature never indexes `i+1` (rejected: it cannot see through helper functions and would miss look-ahead hidden in a library call); keeping the guard in `tests/` only (rejected: T-5.5 needs the same guard for strategies).
 - Consequences: A feature that peeks is detected as long as the check covers the offending row; the harness checks the last 5 rows by default, so a full sweep over a long series must pass `rows=` explicitly. The tolerance means a feature leaking an amount below ~1e-9 relative would not be flagged by the guard.
 - Revisit when: a feature implementation shows that a stricter equality is achievable, or when the strategy-level guard (INV-02) needs a different mechanism.
+
+### D-021: Null rules for windowed features: a gap nulls the rows whose window covers it
+- Status: ACCEPTED
+- Date: 2026-12-03
+- Context: DATA_SPEC §5 states "windowed features that include a missing row are null", and §7 says a row is null if any input in its window is missing. Neither text says what a *recursive* feature (F-004 `ema_n`) does at and after a gap: the literal recursion `ema_i = alpha*close_i + (1-alpha)*ema_{i-1}` propagates a null close into every later row, which would make one gap void the rest of the series.
+- Decision: A row is null when its window contains a missing bar, and the feature resumes once the gap has left the window. For F-004 the missing bar does not update the average: the recursion continues from the last valid value. The window is 2 bars for F-001, `n+1` for F-002, `n` for the others. The rule is now stated in DATA_SPEC §7.
+- Alternatives considered: null propagation through the recursion (rejected: one gap would void the rest of the series, which contradicts the window rule in §5); imputing the missing close (rejected: invents data, R-06); nulling the gap row and everything after it (rejected: same objection).
+- Consequences: after a gap, the affected feature reports null for `window` bars and then resumes; a feature is never wrong because of a gap, only absent. Tests: `tests/test_features_indicators.py` (TC-FEAT-013).
+- Revisit when: a feature definition requires a different treatment of missing bars (e.g. an explicit imputation rule).

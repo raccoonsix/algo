@@ -133,6 +133,8 @@ A **data manifest hash** for an experiment = SHA-256 of the sorted list of all `
 
 All features are pure functions of past/current closed bars (as-of rule, ARCHITECTURE §5). Defaults in `[]` are config-overridable. "null" = unavailable. A feature row is null if any input in its window is missing (`is_missing`) or fewer than `min_periods` bars exist.
 
+**Null rules (all features):** a row is null when fewer than `min_periods` bars exist, when any bar in its window is missing, or when the value is undefined (e.g. a log return over a non-positive price). The *window* of a feature is the set of bars its value depends on: 2 bars for F-001, `n+1` for F-002, `n` for the others. A missing bar therefore nulls every row whose window covers it, and rows after the gap report again once the gap has left the window. For the recursive F-004 the missing bar does not update the average: the recursion resumes from the last valid value (D-021).
+
 | ID | Name | Definition | Unit | Window / min_periods | Null rule |
 |----|------|------------|------|---------------------|-----------|
 | F-001 | `ret_1` | `ln(close_i / close_{i-1})` | log-return (fraction) | 2 / 2 | null at first row |
