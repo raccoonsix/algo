@@ -12,7 +12,10 @@ from atr.features.asof import (
 from atr.features.canary import PeekingFeature
 from atr.features.indicators import (
     AtrN,
+    DrawdownFromHighN,
     EmaN,
+    PeriodsPerYear,
+    RangePct,
     Ret1,
     RetN,
     RsiN,
@@ -31,12 +34,15 @@ from atr.features.registry import (
 __all__ = [
     "AsOfViolation",
     "AtrN",
+    "DrawdownFromHighN",
     "EmaN",
     "FEATURE_SPECS",
     "Feature",
     "FeatureRegistry",
     "FeatureSpec",
     "PeekingFeature",
+    "PeriodsPerYear",
+    "RangePct",
     "Ret1",
     "RetN",
     "RsiN",

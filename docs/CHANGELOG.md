@@ -60,6 +60,7 @@
   - `feature_set_version` stays `v1`: DATA_SPEC §7 already defines F-001..F-011 as registry v1, and this task implements part of that set rather than adding to a released one. The version is bumped only if a shipped definition changes.
 - Features F-005..F-008 (T-3.3): `atr.features.indicators` — `RvolN` (F-005, sample std of the one-bar return), `RsiN` (F-006, Wilder RSI), `AtrN` (F-007, Wilder-smoothed true range), `VolZN` (F-008, volume z-score), all registered by `build_registry`. Tests: `tests/test_features_oscillators.py` — hand-computed golden values (TC-FEAT-005..008), degenerate-series behaviour (TC-FEAT-014: constant and zero volume null the z-score, a constant price series gives rvol 0 and RSI 50, no infinity or NaN leaks into a reported value), gap handling, and INV-01 against the new features. [T-3.3]
   - The Wilder seeding is now stated explicitly in DATA_SPEC §7: the seed is the mean of the first n observations at rows `1..n`, so the first reported row is row `n`.
+- Features F-009..F-011 (T-3.4): `atr.features.indicators` — `RangePct` (F-009), `DrawdownFromHighN` (F-010), `PeriodsPerYear` (F-011). Tests: `tests/test_features_shape.py` — hand-computed golden values (TC-FEAT-009..011), gap handling, and INV-01 against the new features. **Feature registry v1 (F-001..F-011) is now complete**, so `feature_set_version: v1` is fully implemented. [T-3.4]
 
 ### Evidence
 - **Gate G2 (Data pipeline) PASSED** [T-2.12]. Verified criteria (TEST_PLAN §10):

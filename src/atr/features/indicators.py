@@ -24,8 +24,12 @@ import numpy as np
 import pandas as pd
 
 from atr.common.errors import DataError
+from atr.common.time import interval_ms
 from atr.config.models import FeaturesConfig
 from atr.features.registry import FeatureRegistry
+
+# Crypto trades every second of every day: 365 days of 24 hours.
+MILLIS_PER_YEAR = 365 * 24 * 60 * 60 * 1000
 
 
 def _missing_mask(bars: pd.DataFrame) -> np.ndarray:
@@ -337,6 +341,87 @@ class VolZN:
         return pd.Series(values, index=bars.index, name=self.name)
 
 
+class RangePct:
+    """F-009 — bar range relative to its close, ``(high_i - low_i) / close_i``."""
+
+    id = "F-009"
+    name = "range_pct"
+    unit = "fraction"
+    window = 1
+    min_periods = 1
+
+    def compute(self, bars: pd.DataFrame) -> pd.Series:
+        """Return the range of each bar as a fraction of its close.
+
+        Null when the bar is missing or the close is not positive.
+        """
+        high = bars["high"].astype("float64")
+        low = bars["low"].astype("float64")
+        close = bars["close"].astype("float64")
+        with np.errstate(divide="ignore", invalid="ignore"):
+            values = ((high - low) / close).to_numpy("float64")
+        values = np.asarray(values, dtype="float64").copy()
+        values[~np.isfinite(values)] = np.nan
+        values = _apply_null_rules(bars, values, self.window)
+        return pd.Series(values, index=bars.index, name=self.name)
+
+
+class DrawdownFromHighN:
+    """F-010 — distance below the highest close of the last n bars."""
+
+    id = "F-010"
+    name = "dd_from_high_n"
+    unit = "fraction (<= 0)"
+
+    def __init__(self, n: int) -> None:
+        self.n = _validate_n(n)
+        self.window = n
+        self.min_periods = n
+
+    def compute(self, bars: pd.DataFrame) -> pd.Series:
+        """Return ``close_i / max(close[i-n+1..i]) - 1`` per row.
+
+        The value is never positive. Null until n bars exist, and whenever a
+        bar in the window is missing.
+        """
+        close = bars["close"].astype("float64")
+        highest = close.rolling(self.window, min_periods=self.min_periods).max()
+        with np.errstate(divide="ignore", invalid="ignore"):
+            values = (close / highest - 1.0).to_numpy("float64")
+        values = np.asarray(values, dtype="float64").copy()
+        values[~np.isfinite(values)] = np.nan
+        values = _apply_null_rules(bars, values, self.window)
+        return pd.Series(values, index=bars.index, name=self.name)
+
+
+class PeriodsPerYear:
+    """F-011 — number of bars in a year for the series' interval."""
+
+    id = "F-011"
+    name = "periods_per_year"
+    unit = "count"
+    window = 1
+    min_periods = 1
+
+    def compute(self, bars: pd.DataFrame) -> pd.Series:
+        """Return the constant number of bars per year (crypto trades 24/7).
+
+        Raises
+        ------
+        DataError
+            If `bars` is empty or carries no usable interval.
+        """
+        if bars.empty:
+            return pd.Series([], index=bars.index, dtype="float64", name=self.name)
+        if "interval" not in bars.columns:
+            raise DataError(
+                "periods_per_year needs the interval of the series", code="FEATURE_NO_INTERVAL"
+            )
+        interval = str(bars["interval"].iloc[0])
+        periods = float(MILLIS_PER_YEAR) / float(interval_ms(interval))
+        return pd.Series(periods, index=bars.index, dtype="float64", name=self.name)
+
+
 def build_registry(params: Mapping[str, int] | None = None) -> FeatureRegistry:
     """Build a registry holding the implemented features.
 
@@ -357,4 +442,7 @@ def build_registry(params: Mapping[str, int] | None = None) -> FeatureRegistry:
     registry.register(RsiN(n=int(resolved["rsi_n"])))
     registry.register(AtrN(n=int(resolved["atr_n"])))
     registry.register(VolZN(n=int(resolved["vol_z_n"])))
+    registry.register(RangePct())
+    registry.register(DrawdownFromHighN(n=int(resolved["dd_n"])))
+    registry.register(PeriodsPerYear())
     return registry

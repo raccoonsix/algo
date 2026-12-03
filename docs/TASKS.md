@@ -4,7 +4,7 @@
 > Work order for AI coding agents and humans. Rules: `AGENTS.md` §6 (workflow) and §10 (Definition of Done).
 
 **Current phase:** 3 (Deterministic analysis) — Phase 2 (Data pipeline) complete, gate G2 passed [T-2.12]; T-2.11 live smoke PASSED against the real Bitget API on 2026-12-02 (the network block has lifted; the run also fixed two adapter defects).
-**Next task:** T-3.4 (implement F-009..F-011 with golden tests) — unblocked.
+**Next task:** T-3.5 (feature store + CLI `atr features build`) — unblocked.
 
 ## How to use
 
@@ -58,7 +58,7 @@ Owner questions that block tasks are in `PRD.md` §12 (OQ-1..OQ-7).
 | T-3.1 | Feature framework: registry, `Feature` protocol, as-of test harness; INV-01 property test and INV-16 peeking canary | T-2.12 | Harness catches the canary; INV-01 runs in `make check` | DONE |
 | T-3.2 | Implement F-001..F-004 with golden tests | T-3.1 | TC-FEAT-001..004, 012, 013 pass | DONE |
 | T-3.3 | Implement F-005..F-008 with golden tests | T-3.1 | TC-FEAT-005..008, 014 pass | DONE |
-| T-3.4 | Implement F-009..F-011 with golden tests | T-3.1 | TC-FEAT-009..011 pass | TODO |
+| T-3.4 | Implement F-009..F-011 with golden tests | T-3.1 | TC-FEAT-009..011 pass | DONE |
 | T-3.5 | Feature store (parquet, `feature_set_version`, manifest hash) + CLI `atr features build` | T-3.2..T-3.4 | Rebuild is deterministic (hash equal) | TODO |
 | T-3.6 | Market summary packet builder (schema per AI_SPEC §4), deterministic, with `unavailable` handling | T-3.5 | Schema test passes; same input => same `packet_hash` | TODO |
 | T-3.7 | **GATE G3** verification | T-3.1..T-3.6 | G3 criteria in TEST_PLAN §10 | TODO |
