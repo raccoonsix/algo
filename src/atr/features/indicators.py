@@ -422,6 +422,28 @@ class PeriodsPerYear:
         return pd.Series(periods, index=bars.index, dtype="float64", name=self.name)
 
 
+def resolve_params(params: Mapping[str, int] | None = None) -> dict[str, int]:
+    """Return the effective feature parameters.
+
+    The configuration defaults are overridden by `params`; a key absent from
+    both falls back to the default.
+
+    Raises
+    ------
+    DataError
+        If a parameter is not a positive integer.
+    """
+    resolved = dict(FeaturesConfig().params)
+    resolved.update(params or {})
+    for key, value in resolved.items():
+        if int(value) <= 0:
+            raise DataError(
+                f"feature parameter {key!r} must be positive, got {value}",
+                code="FEATURE_BAD_PARAM",
+            )
+    return {key: int(value) for key, value in resolved.items()}
+
+
 def build_registry(params: Mapping[str, int] | None = None) -> FeatureRegistry:
     """Build a registry holding the implemented features.
 
@@ -431,8 +453,7 @@ def build_registry(params: Mapping[str, int] | None = None) -> FeatureRegistry:
         Feature parameters, e.g. ``config.features.params``. Missing keys fall
         back to the configuration defaults.
     """
-    resolved = dict(FeaturesConfig().params)
-    resolved.update(params or {})
+    resolved = resolve_params(params)
     registry = FeatureRegistry()
     registry.register(Ret1())
     registry.register(RetN(n=int(resolved["ret_n"])))

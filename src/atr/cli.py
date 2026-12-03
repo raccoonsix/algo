@@ -7,6 +7,7 @@ Subcommands:
 - ``atr data fetch``    fetch a range and promote it (raw -> clean, with manifest)
 - ``atr data validate`` validate the stored clean series
 - ``atr data status``   show last update + validation state
+- ``atr features build`` compute the feature layer and write the feature store
 """
 
 from __future__ import annotations
@@ -53,6 +54,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     data_sub.add_parser("validate", help="validate the stored clean series")
     data_sub.add_parser("status", help="show data status")
+
+    features = sub.add_parser("features", help="feature layer commands")
+    features_sub = features.add_subparsers(dest="features_command", metavar="COMMAND")
+    features_sub.add_parser(
+        "build",
+        help="compute the feature layer from the clean series and write the feature store",
+    )
 
     return parser
 
@@ -161,6 +169,50 @@ def _cmd_data_status(config: AtrConfig) -> int:
     return 0
 
 
+def _cmd_features_build(config: AtrConfig) -> int:
+    from atr.features.store import build_and_write_features
+    from atr.storage.clean import read_clean
+
+    src, sym, itv = config.data.source, config.data.symbol, config.data.interval
+    bars = read_clean(src, sym, itv)
+    if bars.empty:
+        print(
+            json.dumps(
+                {
+                    "status": "NO_DATA",
+                    "source": src,
+                    "symbol": sym,
+                    "interval": itv,
+                    "feature_set_version": config.features.feature_set_version,
+                }
+            )
+        )
+        return 2
+    manifest = build_and_write_features(
+        bars,
+        feature_set_version=config.features.feature_set_version,
+        params=config.features.params,
+    )
+    print(
+        json.dumps(
+            {
+                "status": "OK",
+                "source": manifest.source,
+                "symbol": manifest.symbol,
+                "interval": manifest.interval,
+                "feature_set_version": manifest.feature_set_version,
+                "feature_ids": manifest.feature_ids,
+                "rows": manifest.rows,
+                "first_open_ms": manifest.first_open_ms,
+                "last_open_ms": manifest.last_open_ms,
+                "files": [str(f.path) for f in manifest.files],
+                "feature_manifest_hash": manifest.feature_manifest_hash,
+            }
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point. Returns a process exit code."""
     parser = build_parser()
@@ -168,7 +220,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "data":
         if args.data_command is None:
-            parser.parse_args(["data", "--help"])
+            parser.print_help()
             return 1
         try:
             config = _load(args.config)
@@ -181,6 +233,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_data_validate(config)
         if args.data_command == "status":
             return _cmd_data_status(config)
+        return 1
+
+    if args.command == "features":
+        if args.features_command is None:
+            parser.print_help()
+            return 1
+        try:
+            config = _load(args.config)
+        except AtrError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        if args.features_command == "build":
+            return _cmd_features_build(config)
         return 1
 
     parser.print_help()

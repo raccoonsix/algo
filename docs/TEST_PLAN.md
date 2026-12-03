@@ -67,6 +67,7 @@ Test pyramid: many fast unit tests, a smaller set of integration tests, a few en
 | TC-FEAT-012 | Warm-up / null behavior per feature | null exactly where spec says |
 | TC-FEAT-013 | Gap row inside window | dependent features null |
 | TC-FEAT-014 | Constant series (std=0), zero-volume series | defined behavior per spec, no inf/NaN leakage into non-null outputs |
+| TC-FEAT-015 | Feature store: rebuild the same clean series twice | identical manifest hash, identical file bytes; a changed input or a changed parameter gives a different hash |
 
 ## 5. AI layer test cases
 

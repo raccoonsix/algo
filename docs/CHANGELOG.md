@@ -61,6 +61,10 @@
 - Features F-005..F-008 (T-3.3): `atr.features.indicators` — `RvolN` (F-005, sample std of the one-bar return), `RsiN` (F-006, Wilder RSI), `AtrN` (F-007, Wilder-smoothed true range), `VolZN` (F-008, volume z-score), all registered by `build_registry`. Tests: `tests/test_features_oscillators.py` — hand-computed golden values (TC-FEAT-005..008), degenerate-series behaviour (TC-FEAT-014: constant and zero volume null the z-score, a constant price series gives rvol 0 and RSI 50, no infinity or NaN leaks into a reported value), gap handling, and INV-01 against the new features. [T-3.3]
   - The Wilder seeding is now stated explicitly in DATA_SPEC §7: the seed is the mean of the first n observations at rows `1..n`, so the first reported row is row `n`.
 - Features F-009..F-011 (T-3.4): `atr.features.indicators` — `RangePct` (F-009), `DrawdownFromHighN` (F-010), `PeriodsPerYear` (F-011). Tests: `tests/test_features_shape.py` — hand-computed golden values (TC-FEAT-009..011), gap handling, and INV-01 against the new features. **Feature registry v1 (F-001..F-011) is now complete**, so `feature_set_version: v1` is fully implemented. [T-3.4]
+- Feature store + CLI (T-3.5): `atr.features.store` — the versioned feature layer at `data/features/{feature_set_version}/{source}/{symbol}/{interval}/year=YYYY/month=MM/part-YYYY-MM.parquet` (deterministic file names, month-partitioned like the clean layer) with `manifest.json` beside it recording the feature-set version, the feature ids, the effective parameters, the row count, the bar range, the per-file hashes and the **feature manifest hash**. `atr features build` (CLI) computes the layer from the stored clean series and writes the store. The manifest hash is derived from the *content* of the feature rows, not from the Parquet bytes, so a rebuild of the same input yields an equal hash and an identical manifest file. `atr.features.indicators.resolve_params` was extracted so the store and the registry resolve parameters the same way. Tests: `tests/test_features_store.py` (TC-FEAT-015: rebuild determinism, hash sensitivity to data/params/version, layout, refusals), `tests/test_cli_features.py`. Design recorded in D-022; layout and hash semantics documented in DATA_SPEC §4.1. [T-3.5]
+  - The store refuses a registry that disagrees with DATA_SPEC §7 (`FEATURE_SPEC_MISMATCH`), a frame holding more than one series (`FEATURE_MIXED_SERIES`), and an empty frame (`FEATURE_NO_DATA`); nothing is written in those cases.
+  - Feature columns are named by feature id (`F-001`..`F-011`); unavailable values stay null (no imputation, FR-FEAT-004).
+  - `atr features build` on an empty clean series reports `NO_DATA` and exits 2. `atr data` / `atr features` without a subcommand now print the help and exit 1 instead of exiting through argparse.
 
 ### Evidence
 - **Gate G2 (Data pipeline) PASSED** [T-2.12]. Verified criteria (TEST_PLAN §10):
@@ -82,6 +86,8 @@
 - Accepted: D-003 (market scope: `SOLUSDT` spot, `1h` primary / `15m` secondary; owner chose an alt pair). [T-2.1]
 - Accepted: D-004 (data source: Bitget public REST market data; endpoints verified, OQ-7 terms confirmed by owner). [T-2.1]
 - Accepted: D-019 (`pandas-stubs` dev stub for mypy-strict). [T-2.4]
+- Accepted: D-020 (as-of guard as a truncation-invariance checker with a float tolerance), D-021 (window-based null rules for features). [T-3.1, T-3.2]
+- Accepted: D-022 (feature store: content-derived manifest hash, deterministic file names, id-named columns). [T-3.5]
 
 ## [0.0.1] - 2026-10-28
 

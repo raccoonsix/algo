@@ -59,7 +59,8 @@ data/
 ├── raw/{source}/{symbol}/{interval}/{YYYY-MM}/{batch_id}.jsonl.gz     # append-only, never edited
 ├── clean/{source}/{symbol}/{interval}/year=YYYY/month=MM/part-*.parquet
 ├── quarantine/{source}/{symbol}/{interval}/{batch_id}/                 # failed data + findings.json
-├── features/{feature_set_version}/{source}/{symbol}/{interval}/...parquet
+├── features/{feature_set_version}/{source}/{symbol}/{interval}/year=YYYY/month=MM/part-YYYY-MM.parquet
+├── features/{feature_set_version}/{source}/{symbol}/{interval}/manifest.json
 ├── manifests/{batch_id}.json
 ├── experiments/registry.sqlite
 ├── ledger/paper/{run_id}.jsonl                                         # append-only, hash-chained
@@ -72,6 +73,24 @@ Rules:
 - `clean`, `features`: regenerable from upstream; rewrite only through the pipeline, producing a new manifest hash.
 - `data/` and `reports/` are gitignored. Only fixtures under `tests/fixtures/` are committed.
 - Every file read by an experiment is referenced by content hash in the run manifest.
+
+### 4.1 Feature layer
+
+The feature layer is written by the feature store (`atr.features.store`) and holds one row per bar:
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `source`, `symbol`, `interval` | str | Series identity (as in `clean_klines`) |
+| `open_time_ms`, `close_time_ms` | int64 | Bar identity (as in `clean_klines`) |
+| `is_missing` | bool | `true` for a synthetic gap row |
+| `F-001`..`F-011` | float64 | One column per feature id; null (NaN) when unavailable |
+
+- The columns are named by **feature id**, not by feature name, so the store is unambiguous when a feature set is extended.
+- Unavailable values stay null. Nothing is imputed or forward-filled (FR-FEAT-004).
+- The files are partitioned by UTC month like the clean layer, and their names are deterministic (`part-YYYY-MM.parquet`), so a rebuild rewrites the same files.
+- `manifest.json` records the feature-set version, the feature ids, the effective parameters, the row count, the bar range, the per-file hashes, and the **feature manifest hash**.
+- The feature manifest hash is derived from the *content* of the feature rows (not from the Parquet bytes), so it is stable across rebuilds and across library versions. It covers the feature-set identity (version, ids, parameters), the series identity, and the content hash of every partition: the same input always gives the same hash, and any change to the data or to the parameters changes it.
+- Building the store refuses a registry that disagrees with §7, refuses a frame holding more than one series, and refuses an empty frame.
 
 ## 5. Validation rules (DV-*)
 

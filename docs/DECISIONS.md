@@ -30,6 +30,7 @@
 | D-019 | Dev dependency: add `pandas-stubs` for `mypy --strict` | ACCEPTED |
 | D-020 | As-of guard: truncation-invariance checker in code, with a float tolerance | ACCEPTED |
 | D-021 | Null rules for windowed features: gap nulls the rows whose window covers it | ACCEPTED |
+| D-022 | Feature store: content-derived manifest hash, deterministic file names, id-named columns | ACCEPTED |
 
 ## Entry template
 
@@ -251,3 +252,12 @@
 - Alternatives considered: null propagation through the recursion (rejected: one gap would void the rest of the series, which contradicts the window rule in §5); imputing the missing close (rejected: invents data, R-06); nulling the gap row and everything after it (rejected: same objection).
 - Consequences: after a gap, the affected feature reports null for `window` bars and then resumes; a feature is never wrong because of a gap, only absent. Tests: `tests/test_features_indicators.py` (TC-FEAT-013).
 - Revisit when: a feature definition requires a different treatment of missing bars (e.g. an explicit imputation rule).
+
+### D-022: Feature store: content-derived manifest hash, deterministic file names, id-named columns
+- Status: ACCEPTED
+- Date: 2026-12-03
+- Context: DATA_SPEC §4 puts the feature layer at `data/features/{feature_set_version}/{source}/{symbol}/{interval}/` and requires that a rewrite produce a new manifest hash; T-3.5 requires a rebuild to be deterministic (equal hash). The spec does not say what the hash covers, nor how the feature columns are named. The clean layer, by contrast, names its files after a random batch id, which cannot be reused for a regenerable layer.
+- Decision: (1) The feature files are named deterministically (`part-YYYY-MM.parquet`, month-partitioned like the clean layer), so a rebuild rewrites the same paths. (2) The **feature manifest hash** is derived from the *content* of the feature rows (column names and cell values, nulls as JSON `null`), not from the Parquet bytes; the Parquet byte hashes are recorded separately as provenance. It covers the feature-set identity (version, ids, effective parameters), the series identity, and the content hash of every partition. (3) Feature columns are named by **feature id** (`F-001`..`F-011`), not by feature name, so a stored frame is unambiguous when a feature set grows. (4) The manifest carries no timestamp, so an unchanged input yields an unchanged manifest file.
+- Alternatives considered: hashing the Parquet bytes (rejected: the hash would then depend on the library version and encoding, not only on the data; the content hash is the property that actually matters for reproducibility); naming the files after a batch id like the clean layer (rejected: a regenerable layer must be able to rewrite the same paths, and a random id would leave stale files behind); naming the columns after the feature names (`sma_n`, ...) (rejected: two features could share a name across versions, and the id is the stable key used by the spec table and the registry).
+- Consequences: the same clean series always produces the same manifest hash, and any change to the data, the parameters, the feature ids, or the feature-set version changes it. The store refuses a registry that disagrees with DATA_SPEC §7, a frame holding more than one series, and an empty frame. Tests: `tests/test_features_store.py`, `tests/test_cli_features.py` (TC-FEAT-015).
+- Revisit when: the feature set grows columns that are not per-bar (e.g. run-level metadata), or when the store has to hold several series in one file.

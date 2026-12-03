@@ -1,8 +1,8 @@
 # AI-Assisted Algorithmic Trading Research System (`atr`)
 
 > Status: Phase 3 (deterministic analysis) — Phases 1-2 complete, gates G1 and G2
-> passed. Feature registry v1 (F-001..F-011) complete; next task: T-3.5 (feature
-> store + CLI). Spec version 1.0.0.
+> passed. Feature registry v1 (F-001..F-011) and the versioned feature store
+> complete; next task: T-3.6 (market summary packet builder). Spec version 1.0.0.
 
 A **research and simulation** system for crypto intraday market analysis. It collects
 public market data, validates it, computes deterministic features, uses an LLM to
@@ -99,6 +99,7 @@ pip install -e ".[dev]"
 make check                # ruff + mypy --strict + pytest (excluding network/llm/slow)
 atr --help                # CLI entry
 atr data fetch --start-ms <ms> --end-ms <ms> --batch-id <id>
+atr features build                            # feature layer from the clean series
 ```
 
 > Windows note: if `make` is not installed, use `mingw32-make` (same Makefile),
